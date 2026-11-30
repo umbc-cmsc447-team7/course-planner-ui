@@ -5,7 +5,6 @@ import { getCatalogIndex, getCourses, getPrereqGraph } from "../api/courseAPI";
 import { getPlanningTerms } from "../api/termAPI";
 import { getStudentHistory } from "../api/userAPI";
 import { createPlan, getPlan, updatePlan } from "../api/planAPI";
-import { MOCK } from "../api/config";
 import { useAuth } from "../auth/AuthContext";
 import { existingCredit, summarizeRecord } from "../lib/grades";
 import { checkPrereqs } from "../lib/prereqCheck";
@@ -272,9 +271,7 @@ export default function Planner() {
             onChange={(event) => change((current) => ({ ...current, name: event.target.value }))}
           />
           <p>
-            {plan.terms.length} terms · {plannedIds.size} courses · {totalCredits} credits
-            {MOCK.plans && " · saved in this browser until Team B’s /plans endpoint is live"}
-          </p>
+            {plan.terms.length} terms · {plannedIds.size} courses · {totalCredits} credits          </p>
         </div>
         <div className="planner-save">
           {notice && <span role="status">{notice}</span>}

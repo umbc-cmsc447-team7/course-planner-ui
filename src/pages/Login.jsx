@@ -2,8 +2,19 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { GraduationCap } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { DEMO_ACCOUNTS, MOCK } from "../api/config";
 import "./Pages.css";
+
+// Team B answers 400 for a badly formed email and 401 for a wrong email or
+// password; both get the same message so we don't reveal which accounts exist.
+function loginErrorMessage(err) {
+  if (err.status === 400 || err.status === 401 || err.status === 422) {
+    return "Email or password is incorrect.";
+  }
+  if (err.status) {
+    return "Unable to sign in right now. Please try again later.";
+  }
+  return err.message || "Unable to sign in.";
+}
 
 export default function Login() {
   const { session, login } = useAuth();
@@ -26,11 +37,7 @@ export default function Login() {
       await login(email, password);
       navigate(destination, { replace: true });
     } catch (err) {
-      setError(
-        err.status === 401
-          ? "Email or password is incorrect."
-          : err.message || "Unable to sign in."
-      );
+      setError(loginErrorMessage(err));
       setSubmitting(false);
     }
   }
@@ -77,31 +84,6 @@ export default function Login() {
         <button className="courses-button login-submit" disabled={submitting}>
           {submitting ? "Signing in…" : "Sign in"}
         </button>
-
-        {MOCK.auth && (
-          <div className="login-demo">
-            <p>
-              <strong>Demo mode.</strong> Team B’s login endpoint isn’t live yet,
-              so the password isn’t checked. Pick a mock account:
-            </p>
-            <div className="login-demo-list">
-              {DEMO_ACCOUNTS.map((account) => (
-                <button
-                  key={account.email}
-                  type="button"
-                  className="chip-button"
-                  onClick={() => {
-                    setEmail(account.email);
-                    setPassword("demo");
-                  }}
-                >
-                  {account.label}
-                  <span>{account.role}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </form>
     </main>
   );
