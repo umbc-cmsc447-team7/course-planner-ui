@@ -27,11 +27,11 @@ cp .env.example .env
 npm run dev
 ```
 
-Open the localhost URL displayed in your terminal (usually `http://localhost:5173`). Leave `VITE_API_URL` empty. The browser calls `/courses` and `/prereq-graph` on this app, and Vite forwards those to Team B. Their API does not send CORS headers, so do not point `VITE_API_URL` at their host.
+Open the localhost URL displayed in your terminal (usually `http://localhost:5173`). Leave `VITE_API_URL` empty. The browser calls Team B's paths (`/courses`, `/prereq-graph`, `/users`, `/historys`, `/auth`, `/terms` and `/plans`) on this app, and Vite forwards them to Team B. Their API does not send CORS headers, so do not point `VITE_API_URL` at their host.
 
-Deploy the frontend only. `vercel.json` rewrites the same two paths to Team B, then falls back to `index.html` for the app routes. Do not set `VITE_API_URL` in the Vercel project.
+Deploy the frontend only. `vercel.json` rewrites the same paths to Team B, then falls back to `index.html` for the app routes. Do not set `VITE_API_URL` in the Vercel project.
 
-## Login, roles and mock data
+## Login and roles
 
 Sign in with one of Team A's demo accounts (student, counselor or admin). Login goes through Team B's `POST /auth/login`, which checks the password with Supabase Auth. Ask Team A for the demo account passwords; do not write them in this repo. The app keeps only who is signed in (until the tab closes); the token Team B returns is not used, because their other endpoints don't check it.
 
