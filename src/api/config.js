@@ -3,11 +3,10 @@
 // request/response shapes match the contract we sent Team B, so pages do not
 // need to change.
 //
-//   terms -> GET  /terms                (mock: fixed list below in termAPI.js)
-//   plans -> /plans CRUD                (mock: stored in this browser's localStorage)
+//   terms -> GET  /terms                (mock: fixed list in termAPI.js)
 //
-// Login always uses Team B's POST /auth/login (Supabase Auth).
+// Login uses Team B's POST /auth/login. Plans always call Team B's /plans;
+// nothing is saved in the browser.
 export const MOCK = {
   terms: true,
-  plans: true,
 };

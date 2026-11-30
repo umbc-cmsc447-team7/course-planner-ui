@@ -33,7 +33,7 @@ Deploy the frontend only. `vercel.json` rewrites the same two paths to Team B, t
 
 ## Login, roles and mock data
 
-Sign in with one of Team A's demo accounts (student, counselor or admin). Login goes through Team B's `POST /auth/login`, which checks the password with Supabase Auth. Ask Team A for the demo account passwords; do not write them in this repo. Every request then sends the account's token as `Authorization: Bearer <token>`. When the token expires or the API answers 401, the user is signed out and sent to `/login`.
+Sign in with one of Team A's demo accounts (student, counselor or admin). Login goes through Team B's `POST /auth/login`, which checks the password with Supabase Auth. Ask Team A for the demo account passwords; do not write them in this repo. The app keeps only who is signed in (until the tab closes); the token Team B returns is not used, because their other endpoints don't check it.
 
 Each role sees only its own screens, following Team A's permission matrix (`src/auth/permissions.js`).
 
@@ -42,9 +42,10 @@ Some features wait on Team B endpoints that are not live yet. Until then they us
 | Feature | Endpoint requested from Team B | Mock behavior |
 | --- | --- | --- |
 | Term names | `GET /terms` | Fixed list in `src/api/termAPI.js` |
-| Create / save plans | `/plans` (GET, POST, PUT, DELETE) | Stored in this browser's `localStorage` |
 
-Set a flag to `false` once the endpoint is live. Edit actions for admins and counselors show as "Coming soon" until Team B adds write endpoints.
+Set the flag to `false` once the endpoint is live.
+
+Plans always call Team B's `/plans` (GET, POST, PUT, DELETE) and are never saved in the browser. Until Team B ships that endpoint, "Save plan" shows "Saving plans isn't available yet" and Saved plans is empty. Edit actions for admins and counselors show as "Coming soon" until Team B adds write endpoints.
 
 ## Other Commands
 
