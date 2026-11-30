@@ -1,8 +1,10 @@
 # Course Prerequisite Planner — Team 7
 
-A web application for UMBC students to browse courses, view prerequisites, and plan their academic schedules.
+A web application for browsing Johns Hopkins University (JHU) courses, viewing prerequisites, and planning academic schedules.
 
-Built with **React, JavaScript, and Vite**. Course data and prerequisite graphs come from Team B’s deployed API ([course-prereq-team3](https://course-prereq-team3.fastapicloud.dev/docs)). This app does not run its own backend.
+**Live site:** https://course-planner-tau.vercel.app
+
+Built with **React, JavaScript, and Vite**. Course data, prerequisite graphs, student records and login come from Team B’s deployed API ([course-prereq-team3](https://course-prereq-team3.fastapicloud.dev/docs)). This app does not run its own backend.
 
 ## Prerequisites
 
