@@ -33,13 +33,14 @@ Deploy the frontend only. `vercel.json` rewrites the same two paths to Team B, t
 
 ## Login, roles and mock data
 
-Sign in with one of Team A's demo accounts (student, counselor or admin). Each role sees only its own screens, following Team A's permission matrix (`src/auth/permissions.js`).
+Sign in with one of Team A's demo accounts (student, counselor or admin). Login goes through Team B's `POST /auth/login`, which checks the password with Supabase Auth. Ask Team A for the demo account passwords; do not write them in this repo. Every request then sends the account's token as `Authorization: Bearer <token>`. When the token expires or the API answers 401, the user is signed out and sent to `/login`.
+
+Each role sees only its own screens, following Team A's permission matrix (`src/auth/permissions.js`).
 
 Some features wait on Team B endpoints that are not live yet. Until then they use mock data, switched in `src/api/config.js`:
 
 | Feature | Endpoint requested from Team B | Mock behavior |
 | --- | --- | --- |
-| Login | `POST /auth/login` | Looks the email up in `GET /users`; the password is not checked |
 | Term names | `GET /terms` | Fixed list in `src/api/termAPI.js` |
 | Create / save plans | `/plans` (GET, POST, PUT, DELETE) | Stored in this browser's `localStorage` |
 
