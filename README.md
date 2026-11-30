@@ -37,14 +37,6 @@ Sign in with one of Team A's demo accounts (student, counselor or admin). Login 
 
 Each role sees only its own screens, following Team A's permission matrix (`src/auth/permissions.js`).
 
-Some features wait on Team B endpoints that are not live yet. Until then they use mock data, switched in `src/api/config.js`:
-
-| Feature | Endpoint requested from Team B | Mock behavior |
-| --- | --- | --- |
-| Term names | `GET /terms` | Fixed list in `src/api/termAPI.js` |
-
-Set the flag to `false` once the endpoint is live.
-
 Plans always call Team B's `/plans` (GET, POST, PUT, DELETE) and are never saved in the browser. Until Team B ships that endpoint, "Save plan" shows "Saving plans isn't available yet" and Saved plans is empty. Edit actions for admins and counselors show as "Coming soon" until Team B adds write endpoints.
 
 ## Other Commands
