@@ -17,7 +17,7 @@ function emptyPlan(terms) {
   return {
     name: "My degree plan",
     terms: terms
-      .filter((t) => !/summer/i.test(t.term_name))
+      .filter((t) => !/summer|intersession/i.test(t.term_name))
       .slice(0, 2)
       .map((t) => ({ term_id: t.term_id, course_ids: [] })),
   };
