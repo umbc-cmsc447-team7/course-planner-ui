@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { getCatalogIndex, getCourses, getPrereqGraph } from "../api/courseAPI";
-import { getPlanningTerms } from "../api/termAPI";
+import { getPlanningTerms, getTerms } from "../api/termAPI";
 import { getStudentHistory } from "../api/userAPI";
-import { createPlan, getPlan, updatePlan } from "../api/planAPI";
+import { createPlan, getPlan, swappedCourses, updatePlan } from "../api/planAPI";
 import { useAuth } from "../auth/AuthContext";
 import { existingCredit, summarizeRecord } from "../lib/grades";
 import { checkPrereqs } from "../lib/prereqCheck";
@@ -12,16 +12,11 @@ import ReasonList from "../components/ReasonList";
 import "./Courses.css";
 import "./Pages.css";
 
-function emptyPlan(terms) {
-  return {
-    name: "My degree plan",
-    terms: terms
-      .filter((t) => !/summer|intersession/i.test(t.term_name))
-      .slice(0, 2)
-      .map((t) => ({ term_id: t.term_id, course_ids: [] })),
-  };
-}
+const NO_EARLIER_TERMS = new Set();
 
+// A plan is one term of courses (Team B's /plans). Saving runs Team B's plan
+// generator, which may swap a course the student can't take yet for one of
+// its prerequisites.
 export default function Planner() {
   const { planId } = useParams();
   const navigate = useNavigate();
@@ -29,49 +24,65 @@ export default function Planner() {
   const studentId = studentProfile?.student_id;
 
   const [base, setBase] = useState({ loading: true, error: "" });
-  const [plan, setPlan] = useState(null);
+  const [plan, setPlan] = useState(null); // { term_id, course_ids }
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [swaps, setSwaps] = useState([]);
   const [graphs, setGraphs] = useState(new Map());
   const requestedGraphs = useRef(new Set());
+  // True while we move to the plan we just saved, so its notice stays.
+  const keepNotice = useRef(false);
 
   const [search, setSearch] = useState("");
   const [results, setResults] = useState({ courses: [], count: 0 });
-  const [targetTerm, setTargetTerm] = useState("");
-  const [newTerm, setNewTerm] = useState("");
 
-  // Catalog, planning terms, the student's record, and the plan itself.
+  // Catalog, terms, the student's record, and the saved plan (if any).
   useEffect(() => {
     let active = true;
 
     async function load() {
       setBase({ loading: true, error: "" });
+      if (!keepNotice.current) {
+        setNotice("");
+        setSwaps([]);
+      }
+      keepNotice.current = false;
       try {
-        const [catalog, terms, history, saved] = await Promise.all([
+        const [catalog, allTerms, planningTerms, history, saved] = await Promise.all([
           getCatalogIndex(),
+          getTerms(),
           getPlanningTerms(),
           getStudentHistory(studentId),
-          planId ? getPlan(planId) : null,
+          planId ? getPlan(planId, studentId) : null,
         ]);
         if (!active) return;
 
-        if (planId && (!saved || saved.student_id !== studentId)) {
+        if (planId && !saved) {
           setBase({ loading: false, error: "This plan does not exist." });
           return;
         }
+
+        // Terms a plan can use: ones that haven't started, plus the saved
+        // plan's own term so it still shows when that term has started.
+        const termOptions = planningTerms.some((t) => t.term_id === saved?.term_id)
+          ? planningTerms
+          : [...allTerms.filter((t) => t.term_id === saved?.term_id), ...planningTerms];
+        const firstRegular = planningTerms.find((t) => !/summer|intersession/i.test(t.term_name));
 
         setBase({
           loading: false,
           error: "",
           catalog,
-          terms,
-          termIndex: new Map(terms.map((t, i) => [t.term_id, i])),
+          termOptions,
+          termName: new Map(allTerms.map((t) => [t.term_id, t.term_name])),
           record: summarizeRecord(history.course_history, history.external_credits),
         });
-        setPlan(saved ? { name: saved.name, terms: saved.terms } : emptyPlan(terms));
-        setTargetTerm("");
-        setNewTerm("");
+        setPlan(
+          saved
+            ? { term_id: saved.term_id, course_ids: saved.course_ids }
+            : { term_id: (firstRegular ?? planningTerms[0])?.term_id ?? null, course_ids: [] }
+        );
         setDirty(false);
       } catch (error) {
         if (active) setBase({ loading: false, error: error.message || "Unable to load the planner." });
@@ -98,10 +109,7 @@ export default function Planner() {
     };
   }, [search]);
 
-  const plannedIds = useMemo(
-    () => new Set(plan?.terms.flatMap((t) => t.course_ids) ?? []),
-    [plan]
-  );
+  const plannedIds = useMemo(() => new Set(plan?.course_ids ?? []), [plan]);
 
   // Fetch the prerequisite graph for every planned course once.
   useEffect(() => {
@@ -118,96 +126,48 @@ export default function Planner() {
     setPlan((current) => updater(current));
     setDirty(true);
     setNotice("");
-  }
-
-  function sortTerms(terms) {
-    return [...terms].sort(
-      (a, b) => (base.termIndex.get(a.term_id) ?? 999) - (base.termIndex.get(b.term_id) ?? 999)
-    );
+    setSwaps([]);
   }
 
   function addCourse(courseId) {
-    // Fall back to the first term if the selected one is not in this plan.
-    const selected = Number(targetTerm);
-    const termId = plan.terms.some((t) => t.term_id === selected)
-      ? selected
-      : plan.terms[0]?.term_id;
-    if (!termId) {
-      setNotice("Add a term to the plan first.");
-      return;
-    }
     if (plannedIds.has(courseId)) {
       setNotice("That course is already in this plan.");
       return;
     }
-    change((current) => ({
-      ...current,
-      terms: current.terms.map((t) =>
-        t.term_id === termId ? { ...t, course_ids: [...t.course_ids, courseId] } : t
-      ),
-    }));
+    change((current) => ({ ...current, course_ids: [...current.course_ids, courseId] }));
   }
 
-  function removeCourse(termId, courseId) {
+  function removeCourse(courseId) {
     change((current) => ({
       ...current,
-      terms: current.terms.map((t) =>
-        t.term_id === termId
-          ? { ...t, course_ids: t.course_ids.filter((id) => id !== courseId) }
-          : t
-      ),
+      course_ids: current.course_ids.filter((id) => id !== courseId),
     }));
-  }
-
-  function moveCourse(fromTermId, toTermId, courseId) {
-    change((current) => ({
-      ...current,
-      terms: current.terms.map((t) => {
-        if (t.term_id === fromTermId) return { ...t, course_ids: t.course_ids.filter((id) => id !== courseId) };
-        if (t.term_id === toTermId) return { ...t, course_ids: [...t.course_ids, courseId] };
-        return t;
-      }),
-    }));
-  }
-
-  function addTerm() {
-    const termId = Number(newTerm);
-    if (!termId) return;
-    change((current) => ({
-      ...current,
-      terms: sortTerms([...current.terms, { term_id: termId, course_ids: [] }]),
-    }));
-    setNewTerm("");
-  }
-
-  function removeTerm(termId) {
-    const term = plan.terms.find((t) => t.term_id === termId);
-    if (term.course_ids.length && !window.confirm("Remove this term and its courses from the plan?")) {
-      return;
-    }
-    change((current) => ({
-      ...current,
-      terms: current.terms.filter((t) => t.term_id !== termId),
-    }));
-    if (Number(targetTerm) === termId) setTargetTerm("");
   }
 
   async function save() {
-    if (!plan.name.trim()) {
-      setNotice("Give the plan a name before saving.");
+    if (!plan.term_id) {
+      setNotice("Choose a term first.");
+      return;
+    }
+    if (plan.course_ids.length === 0) {
+      setNotice("Add at least one course before saving.");
       return;
     }
     setSaving(true);
+    setNotice("");
     try {
-      const body = { student_id: studentId, name: plan.name, terms: plan.terms };
-      if (planId) {
-        await updatePlan(planId, body);
-      } else {
-        const created = await createPlan(body);
-        navigate(`/planner/${created.plan_id}`, { replace: true });
-      }
+      const body = { student_id: studentId, term_id: plan.term_id, course_ids: plan.course_ids };
+      const result = planId ? await updatePlan(planId, body) : await createPlan(body);
+
+      setSwaps(swappedCourses(plan.course_ids, result.plan));
+      // A swapped-in course can already be in the plan; keep it once.
+      setPlan({ term_id: result.term_id, course_ids: [...new Set(result.plan)] });
       setDirty(false);
       setNotice("Plan saved.");
+      if (!planId && result.plan_id) {
+        keepNotice.current = true;
+        navigate(`/planner/${result.plan_id}`, { replace: true });
+      }
     } catch (error) {
       setNotice(error.message || "Unable to save the plan.");
     } finally {
@@ -246,162 +206,130 @@ export default function Planner() {
     );
   }
 
-  const { catalog, terms, record } = base;
-  const termName = new Map(terms.map((t) => [t.term_id, t.term_name]));
-  const unusedTerms = terms.filter((t) => !plan.terms.some((p) => p.term_id === t.term_id));
-  const totalCredits = plan.terms
-    .flatMap((t) => t.course_ids)
-    .reduce((sum, id) => sum + (catalog.get(id)?.credits ?? 0), 0);
-
-  // Courses planned in earlier terms, for each term (assumed passed).
-  const beforeTerm = plan.terms.map((_, index) =>
-    new Set(plan.terms.slice(0, index).flatMap((t) => t.course_ids))
-  );
+  const { catalog, termOptions, termName, record } = base;
+  const code = (id) => catalog.get(id)?.course_identifier ?? `Course ${id}`;
+  const totalCredits = plan.course_ids.reduce((sum, id) => sum + (catalog.get(id)?.credits ?? 0), 0);
 
   return (
     <section className="courses-page">
       <header className="courses-heading">
         <div>
           <p className="courses-eyebrow">DEGREE PLANNER</p>
-          <label className="courses-sr-only" htmlFor="plan-name">Plan name</label>
-          <input
-            id="plan-name"
-            className="plan-name-input"
-            value={plan.name}
-            onChange={(event) => change((current) => ({ ...current, name: event.target.value }))}
-          />
+          <h1>{planId ? `Plan ${planId}` : "New plan"}</h1>
           <p>
-            {plan.terms.length} terms · {plannedIds.size} courses · {totalCredits} credits          </p>
+            {termName.get(plan.term_id) ?? "No term"} · {plan.course_ids.length} courses · {totalCredits} credits
+          </p>
         </div>
         <div className="planner-save">
           {notice && <span role="status">{notice}</span>}
           {dirty && !notice && <span>Unsaved changes</span>}
           <button className="courses-button" onClick={save} disabled={saving || (!dirty && !!planId)}>
-            {saving ? "Saving…" : planId ? "Save changes" : "Save plan"}
+            {saving ? "Generating…" : planId ? "Save changes" : "Generate & save"}
           </button>
         </div>
       </header>
 
+      {swaps.length > 0 && (
+        <div className="courses-panel planner-swaps" role="status">
+          <strong>The plan generator changed some courses:</strong>
+          <ul>
+            {swaps.map(({ from, to }) => (
+              <li key={from}>
+                {code(from)} → {code(to)} (you can’t take {code(from)} yet)
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="planner-layout">
         <div className="planner-terms">
-          {plan.terms.map((term, termIndex) => {
-            const before = beforeTerm[termIndex];
-            const credits = term.course_ids.reduce((s, id) => s + (catalog.get(id)?.credits ?? 0), 0);
-
-            return (
-              <section key={term.term_id} className="courses-panel planner-term">
-                <div className="planner-term-heading">
-                  <h2>{termName.get(term.term_id) ?? `Term ${term.term_id}`}</h2>
-                  <span>{credits} credits</span>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={`Remove ${termName.get(term.term_id)}`}
-                    onClick={() => removeTerm(term.term_id)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-
-                {term.course_ids.length === 0 ? (
-                  <p className="courses-muted planner-empty">No courses yet. Add some from the list on the right.</p>
-                ) : (
-                  <ul className="planner-courses">
-                    {term.course_ids.map((id) => {
-                      const course = catalog.get(id);
-                      const graph = graphs.get(id);
-                      const same = new Set(term.course_ids.filter((other) => other !== id));
-                      const check =
-                        graph === undefined
-                          ? null
-                          : graph === "error" || graph === null
-                            ? "error"
-                            : checkPrereqs(graph, id, { record, plannedBefore: before, plannedSame: same });
-                      const credit = existingCredit(record, id);
-
-                      return (
-                        <li key={id} className="planner-course">
-                          <div className="planner-course-main">
-                            <Link
-                              className="courses-code"
-                              to={`/catalog/${encodeURIComponent(course?.course_identifier ?? "")}`}
-                            >
-                              {course?.course_identifier ?? `Course ${id}`}
-                            </Link>
-                            <span className="courses-title">{course?.course_title}</span>
-                            <span className="courses-muted planner-credits">{course?.credits ?? "?"} cr</span>
-
-                            {check === null ? (
-                              <span className="prereq-badge">Checking prerequisites…</span>
-                            ) : check === "error" ? (
-                              <span className="prereq-badge">
-                                {graph === null ? "Prerequisite info unavailable" : "Couldn’t check prerequisites"}
-                              </span>
-                            ) : check.ok ? (
-                              <span className="prereq-badge ok">
-                                <CheckCircle2 size={14} aria-hidden="true" />
-                                {check.hasPrereqs ? "Prerequisites met" : "No prerequisites"}
-                              </span>
-                            ) : (
-                              <span className="prereq-badge warn">
-                                <AlertTriangle size={14} aria-hidden="true" />
-                                Prerequisites not met
-                              </span>
-                            )}
-                            {credit && (
-                              <span className="prereq-badge warn">Already have credit: {credit}</span>
-                            )}
-
-                            {check && check !== "error" && !check.ok && (
-                              <ReasonList className="prereq-reasons" reasons={check.reasons} />
-                            )}
-                          </div>
-
-                          <div className="planner-course-actions">
-                            <label className="courses-sr-only" htmlFor={`move-${id}`}>Move to term</label>
-                            <select
-                              id={`move-${id}`}
-                              value={term.term_id}
-                              onChange={(event) => moveCourse(term.term_id, Number(event.target.value), id)}
-                            >
-                              {plan.terms.map((t) => (
-                                <option key={t.term_id} value={t.term_id}>
-                                  {termName.get(t.term_id)}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={`Remove ${course?.course_identifier ?? id}`}
-                              onClick={() => removeCourse(term.term_id, id)}
-                            >
-                              <X size={16} />
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            );
-          })}
-
-          {unusedTerms.length > 0 && (
-            <div className="planner-add-term">
-              <label className="courses-sr-only" htmlFor="add-term">Term to add</label>
-              <select id="add-term" value={newTerm} onChange={(event) => setNewTerm(event.target.value)}>
-                <option value="">Choose a term…</option>
-                {unusedTerms.map((t) => (
+          <section className="courses-panel planner-term">
+            <div className="planner-term-heading">
+              <label className="courses-sr-only" htmlFor="plan-term">Term</label>
+              <select
+                id="plan-term"
+                value={plan.term_id ?? ""}
+                onChange={(event) =>
+                  change((current) => ({ ...current, term_id: Number(event.target.value) }))
+                }
+              >
+                {termOptions.length === 0 && <option value="">No terms available</option>}
+                {termOptions.map((t) => (
                   <option key={t.term_id} value={t.term_id}>{t.term_name}</option>
                 ))}
               </select>
-              <button className="courses-button secondary" onClick={addTerm} disabled={!newTerm}>
-                <Plus size={16} aria-hidden="true" /> Add term
-              </button>
+              <span>{totalCredits} credits</span>
             </div>
-          )}
+
+            {plan.course_ids.length === 0 ? (
+              <p className="courses-muted planner-empty">No courses yet. Add some from the list on the right.</p>
+            ) : (
+              <ul className="planner-courses">
+                {plan.course_ids.map((id) => {
+                  const course = catalog.get(id);
+                  const graph = graphs.get(id);
+                  const same = new Set(plan.course_ids.filter((other) => other !== id));
+                  const check =
+                    graph === undefined
+                      ? null
+                      : graph === "error" || graph === null
+                        ? "error"
+                        : checkPrereqs(graph, id, { record, plannedBefore: NO_EARLIER_TERMS, plannedSame: same });
+                  const credit = existingCredit(record, id);
+
+                  return (
+                    <li key={id} className="planner-course">
+                      <div className="planner-course-main">
+                        <Link
+                          className="courses-code"
+                          to={`/catalog/${encodeURIComponent(course?.course_identifier ?? "")}`}
+                        >
+                          {code(id)}
+                        </Link>
+                        <span className="courses-title">{course?.course_title}</span>
+                        <span className="courses-muted planner-credits">{course?.credits ?? "?"} cr</span>
+
+                        {check === null ? (
+                          <span className="prereq-badge">Checking prerequisites…</span>
+                        ) : check === "error" ? (
+                          <span className="prereq-badge">
+                            {graph === null ? "Prerequisite info unavailable" : "Couldn’t check prerequisites"}
+                          </span>
+                        ) : check.ok ? (
+                          <span className="prereq-badge ok">
+                            <CheckCircle2 size={14} aria-hidden="true" />
+                            {check.hasPrereqs ? "Prerequisites met" : "No prerequisites"}
+                          </span>
+                        ) : (
+                          <span className="prereq-badge warn">
+                            <AlertTriangle size={14} aria-hidden="true" />
+                            Prerequisites not met
+                          </span>
+                        )}
+                        {credit && <span className="prereq-badge warn">Already have credit: {credit}</span>}
+
+                        {check && check !== "error" && !check.ok && (
+                          <ReasonList className="prereq-reasons" reasons={check.reasons} />
+                        )}
+                      </div>
+
+                      <div className="planner-course-actions">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Remove ${code(id)}`}
+                          onClick={() => removeCourse(id)}
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
 
         <aside className="courses-panel planner-search">
@@ -414,21 +342,6 @@ export default function Planner() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <label htmlFor="planner-target">Add to</label>
-          <select
-            id="planner-target"
-            value={
-              plan.terms.some((t) => t.term_id === Number(targetTerm))
-                ? targetTerm
-                : plan.terms[0]?.term_id ?? ""
-            }
-            onChange={(event) => setTargetTerm(event.target.value)}
-            disabled={plan.terms.length === 0}
-          >
-            {plan.terms.map((t) => (
-              <option key={t.term_id} value={t.term_id}>{termName.get(t.term_id)}</option>
-            ))}
-          </select>
 
           <p className="courses-muted planner-result-count">
             {results.count} matches{results.count > results.courses.length && `, showing ${results.courses.length}`}
@@ -446,7 +359,7 @@ export default function Planner() {
                     type="button"
                     className="courses-button secondary"
                     onClick={() => addCourse(course.course_id)}
-                    disabled={inPlan || plan.terms.length === 0}
+                    disabled={inPlan}
                     aria-label={`Add ${course.course_identifier}`}
                   >
                     {inPlan ? "Added" : "Add"}
