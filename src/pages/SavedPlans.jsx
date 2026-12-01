@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { deletePlan, listPlans } from "../api/planAPI";
-import { getCatalogIndex } from "../api/courseAPI";
 import { getTerms } from "../api/termAPI";
 import { useAuth } from "../auth/AuthContext";
 import "./Courses.css";
@@ -16,14 +15,13 @@ export default function SavedPlans() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([listPlans(studentId), getCatalogIndex(), getTerms()])
-      .then(([plans, catalog, terms]) => {
+    Promise.all([listPlans(studentId), getTerms()])
+      .then(([plans, terms]) => {
         if (active) {
           setState({
             loading: false,
             error: "",
             plans,
-            catalog,
             termName: new Map(terms.map((t) => [t.term_id, t.term_name])),
           });
         }
@@ -35,16 +33,16 @@ export default function SavedPlans() {
   }, [studentId, retry]);
 
   async function remove(plan) {
-    if (!window.confirm(`Delete “${plan.name}”? This can’t be undone.`)) return;
+    if (!window.confirm(`Delete Plan ${plan.plan_id}? This can’t be undone.`)) return;
     try {
-      await deletePlan(plan.plan_id);
+      await deletePlan(plan.plan_id, studentId);
       setRetry((v) => v + 1);
     } catch (error) {
       window.alert(error.message || "Unable to delete the plan.");
     }
   }
 
-  const { loading, error, plans, catalog, termName } = state;
+  const { loading, error, plans, termName } = state;
 
   return (
     <section className="courses-page">
@@ -78,36 +76,26 @@ export default function SavedPlans() {
       ) : plans.length === 0 ? (
         <div className="courses-panel courses-state">
           <h2>No saved plans yet</h2>
-          <p>Build a plan in the degree planner and save it to see it here.</p>
+          <p>Pick a term and courses in the degree planner, then Generate &amp; save.</p>
         </div>
       ) : (
         <div className="saved-grid">
-          {plans.map((plan) => {
-            const ids = plan.terms.flatMap((t) => t.course_ids);
-            const credits = ids.reduce((sum, id) => sum + (catalog.get(id)?.credits ?? 0), 0);
-            const first = termName.get(plan.terms[0]?.term_id);
-            const last = termName.get(plan.terms.at(-1)?.term_id);
-            return (
-              <article key={plan.plan_id} className="courses-panel saved-card">
-                <h2>{plan.name}</h2>
-                <p className="courses-muted">
-                  {first ? (first === last ? first : `${first} – ${last}`) : "No terms"}
-                </p>
-                <dl className="saved-facts">
-                  <div><dt>Terms</dt><dd>{plan.terms.length}</dd></div>
-                  <div><dt>Courses</dt><dd>{ids.length}</dd></div>
-                  <div><dt>Credits</dt><dd>{credits}</dd></div>
-                </dl>
-                <p className="courses-muted saved-updated">
-                  Updated {new Date(plan.updated_at).toLocaleString()}
-                </p>
-                <div className="saved-actions">
-                  <Link className="courses-button" to={`/planner/${plan.plan_id}`}>Open</Link>
-                  <button className="courses-button secondary" onClick={() => remove(plan)}>Delete</button>
-                </div>
-              </article>
-            );
-          })}
+          {plans.map((plan) => (
+            <article key={plan.plan_id} className="courses-panel saved-card">
+              <h2>Plan {plan.plan_id}</h2>
+              <p className="courses-muted">
+                {termName.get(plan.term_id) ?? `Term ${plan.term_id}`}
+              </p>
+              <dl className="saved-facts">
+                <div><dt>Courses</dt><dd>{plan.course_ids.length}</dd></div>
+                <div><dt>Credits</dt><dd>{plan.total_credits}</dd></div>
+              </dl>
+              <div className="saved-actions">
+                <Link className="courses-button" to={`/planner/${plan.plan_id}`}>Open</Link>
+                <button className="courses-button secondary" onClick={() => remove(plan)}>Delete</button>
+              </div>
+            </article>
+          ))}
         </div>
       )}
     </section>
