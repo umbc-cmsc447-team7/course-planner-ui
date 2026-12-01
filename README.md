@@ -39,7 +39,7 @@ Sign in with one of Team A's demo accounts (student, counselor or admin). Login 
 
 Each role sees only its own screens, following Team A's permission matrix (`src/auth/permissions.js`).
 
-Plans always call Team B's `/plans` (GET, POST, PUT, DELETE) and are never saved in the browser. Until Team B ships that endpoint, "Save plan" shows "Saving plans isn't available yet" and Saved plans is empty. Edit actions for admins and counselors show as "Coming soon" until Team B adds write endpoints.
+Plans are stored by Team B's `/plans`. A plan is one term of courses. "Generate & save" sends `{ student_id, term_id, course_ids }` to Team B's plan generator, which checks prerequisites and offerings and may swap a course the student can't take yet for one of its prerequisites; the planner lists any swaps. Saved plans lists the student's plans as "Plan 1", "Plan 2", … (Team B's plans have no name). Edit actions for admins and counselors show as "Coming soon" until Team B adds write endpoints.
 
 ## Other Commands
 
